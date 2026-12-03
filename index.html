@@ -78,6 +78,9 @@
     <button id="btnDxfExample">Opção 08 (padrão)</button>
     <button id="btnDxf3d">Exemplo 3D</button>
   </div>
+  <div class="row">
+    <button id="btnSceneViewer" title="Abre a casa inteira em 3D no visualizador AR do próprio Android (Scene Viewer)">🏠 Ver a casa no Android (Scene Viewer)</button>
+  </div>
 
   <div id="importPanel" class="card" hidden>
     <div id="importInfo"></div>
@@ -1069,6 +1072,17 @@ $('btnDxfExample').onclick = () =>
   importFromBytes(fetch(EXAMPLE, { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('exemplo não encontrado'); return r.arrayBuffer(); }), 'Planta baixa - Opção 08.dxf');
 // padrão: a Opção 08 já abre ao iniciar; outro arquivo pode ser aberto por cima a qualquer momento
 $('btnDxfExample').onclick();
+// Scene Viewer (visualizador AR do Android): a casa inteira em 3D, a partir de um .glb publicado junto com o app.
+// Só abre no Android (Google app / Play Services for AR); em outro aparelho, mostra o aviso.
+const SV_MODEL = 'modelos/opcao-08.glb';
+$('btnSceneViewer').onclick = () => {
+  if (!/Android/i.test(navigator.userAgent)) { $('status').textContent = 'O Scene Viewer só existe no Android. Abra este endereço no Chrome do celular.'; return; }
+  const file = new URL(SV_MODEL, location.href).href;
+  const q = 'file=' + encodeURIComponent(file) + '&mode=ar_preferred&title=' + encodeURIComponent('Casa – Opção 08');
+  location.href = 'intent://arvr.google.com/scene-viewer/1.0?' + q +
+    '#Intent;scheme=https;package=com.google.android.googlequicksearchbox;action=android.intent.action.VIEW;' +
+    'S.browser_fallback_url=' + encodeURIComponent(location.href) + ';end;';
+};
 $('btnDxf3d').onclick = () =>
   importFromBytes(fetch('exemplos/teste-3d.dxf').then(r => { if (!r.ok) throw new Error('exemplo não encontrado'); return r.arrayBuffer(); }), 'teste-3d.dxf');
 $('selUnit').onchange = () => { unitF = parseFloat($('selUnit').value); unitSource = 'escolhida'; computeDrawings(); refRaw = { A: null, B: null }; buildImport(); };

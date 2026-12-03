@@ -1,0 +1,1444 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Planta AR – protótipo</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; font-family: system-ui, -apple-system, Roboto, sans-serif; background: #111; color: #fff; overflow: hidden; }
+  canvas#gl { display: block; }
+
+  #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 24px 16px;
+           text-align: center; background: linear-gradient(160deg, #1d2b3a, #0e1620); z-index: 10; overflow-y: auto; }
+  #start > :first-child { margin-top: auto; }
+  #start > :last-child { margin-bottom: auto; }
+  #start h1 { margin: 0; font-size: 28px; }
+  #start p { margin: 0; max-width: 460px; line-height: 1.45; color: #c9d6e2; font-size: 15px; }
+  #start .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  #status { font-size: 13px; color: #ffcf6e; min-height: 1.2em; max-width: 460px; }
+
+  .card { width: 100%; max-width: 480px; background: rgba(0,0,0,.35); border-radius: 12px; padding: 12px; text-align: left; font-size: 14px; }
+  .card[hidden] { display: none; }
+  .card h3 { margin: 0 0 6px; font-size: 15px; }
+  #importInfo { line-height: 1.45; margin-bottom: 8px; }
+  .warn { color: #ffcf6e; }
+  select { font: inherit; padding: 4px; border-radius: 6px; }
+  details { margin-top: 8px; }
+  summary { cursor: pointer; color: #9fd3ff; }
+  #layerList { margin-top: 6px; max-height: 220px; overflow-y: auto; }
+  #layerList table { width: 100%; border-collapse: collapse; }
+  #layerList td, #layerList th { padding: 4px 6px; border-bottom: 1px solid rgba(255,255,255,.08); }
+  #layerList th { text-align: left; font-weight: 600; color: #9fb3c8; font-size: 12px; }
+  #layerList td.c { text-align: center; }
+  #layerList input { width: 18px; height: 18px; }
+  #refCanvas { width: 100%; height: 300px; background: #0b1118; border-radius: 8px; touch-action: none; display: block; margin: 6px 0; }
+  #refInfo { line-height: 1.45; }
+  .pick { display: flex; gap: 6px; }
+  .pick button.sel { outline: 2px solid #fff; }
+  .a { color: #00e676; } .b { color: #ff5252; }
+
+  .filebtn { display: inline-block; border-radius: 10px; padding: 10px 14px; background: #37474f; font-size: 14px; cursor: pointer; }
+  button { font: inherit; font-size: 14px; border: 0; border-radius: 10px; padding: 10px 12px; background: rgba(30,40,52,.85); color: #fff; }
+  button:active { background: rgba(70,90,110,.95); }
+  button:disabled { opacity: .45; }
+  button.primary { background: #1e88e5; font-weight: 600; }
+  button.big { font-size: 17px; padding: 14px 22px; min-width: 220px; }
+
+  #overlay { position: fixed; inset: 0; pointer-events: none; display: none; z-index: 5; }
+  #overlay .ui { pointer-events: auto; }
+  #top { position: absolute; top: 0; left: 0; right: 0; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+  #toprow { display: flex; gap: 6px; flex-wrap: wrap; }
+  #toprow button.on { background: #2e7d32; }
+  #hud { background: rgba(0,0,0,.6); border-radius: 12px; padding: 8px 12px; font-size: 14px; line-height: 1.45; }
+  #hud b { color: #7fd3ff; }
+  #hud .ok { color: #69f0ae; font-weight: 600; }
+  #hud .step { font-size: 16px; font-weight: 600; }
+  #layerPanel { position: absolute; left: 10px; right: 10px; bottom: 76px; max-height: 38vh; overflow-y: auto;
+                background: rgba(0,0,0,.6); border-radius: 12px; padding: 8px 12px; }
+  @media (min-width: 700px) { #layerPanel { left: auto; width: 320px; } }
+  #layerPanel[hidden] { display: none; }
+  #layerPanel h4 { margin: 0 0 6px; font-size: 15px; display: flex; justify-content: space-between; align-items: center; }
+  #layerPanel .quick { display: flex; gap: 6px; margin-bottom: 6px; }
+  #layerPanel .quick button { padding: 6px 10px; font-size: 13px; }
+  .lrow { display: flex; align-items: center; gap: 12px; padding: 9px 2px; font-size: 15px; border-bottom: 1px solid rgba(255,255,255,.08); }
+  .lrow input { width: 22px; height: 22px; flex: none; }
+  .lrow small { color: #ffd54f; }
+  #bottom { position: absolute; bottom: 0; left: 0; right: 0; padding: 10px 10px 18px; display: flex; gap: 6px; justify-content: center; }
+</style>
+</head>
+<body>
+
+<div id="start">
+  <h1>Planta AR</h1>
+  <p>Projete uma planta existente em escala sobre uma mesa, um quarto ou um terreno.</p>
+
+  <div class="row">
+    <label class="filebtn">📂 Abrir planta (DXF)<input type="file" id="fileDxf" hidden></label>
+    <button id="btnDxfExample">Opção 08 (padrão)</button>
+    <button id="btnDxf3d">Exemplo 3D</button>
+  </div>
+
+  <div id="importPanel" class="card" hidden>
+    <div id="importInfo"></div>
+    <label id="drawRow" hidden style="display:block;margin-bottom:8px">O arquivo tem mais de um desenho. Mostrar:
+      <select id="selDraw"></select>
+    </label>
+    <label id="unitRow">O arquivo não informa a unidade. Confira se as medidas acima estão certas, ou corrija:
+      <select id="selUnit">
+        <option value="0.001">milímetros</option>
+        <option value="0.01">centímetros</option>
+        <option value="1">metros</option>
+        <option value="0.0254">polegadas</option>
+        <option value="0.3048">pés</option>
+      </select>
+    </label>
+    <details>
+      <summary>Camadas do desenho</summary>
+      <div id="layerList"></div>
+    </details>
+  </div>
+
+  <div id="refPanel" class="card" hidden>
+    <h3>Pontos de referência</h3>
+    <div>Toque num canto da planta para definir o ponto escolhido.</div>
+    <canvas id="refCanvas"></canvas>
+    <div class="pick">
+      <button id="pickA" class="sel"><span class="a">●</span> Definir A</button>
+      <button id="pickB"><span class="b">●</span> Definir B</button>
+      <button id="pickDefault">Padrão</button>
+    </div>
+    <div id="refInfo" style="margin-top:8px"></div>
+  </div>
+
+  <div class="row">
+    <button id="btnScaleStart">Escala 1:20</button>
+  </div>
+  <div class="row">
+    <button id="btnAR" class="primary big" disabled>Iniciar AR</button>
+  </div>
+  <div class="row">
+    <button id="btnPreview" disabled>Prévia sem AR (computador)</button>
+  </div>
+  <div id="status">Abra uma planta para começar.</div>
+</div>
+
+<div id="overlay">
+  <div id="top">
+    <div id="toprow" class="ui">
+      <button id="btnScale">Escala 1:20</button>
+      <button id="btnWalls">Paredes: baixas</button>
+      <button id="btnFloor" hidden></button>
+      <button id="btnCut">✂ Corte: desl.</button>
+      <button id="btnHide" hidden>👁 Ocultar: desl.</button>
+    </div>
+    <div id="hud" class="ui"></div>
+  </div>
+  <div id="layerPanel" class="ui" hidden>
+    <h4>O que mostrar <button id="btnLayersClose">✕</button></h4>
+    <div class="quick">
+      <button id="btnAllOn">Mostrar tudo</button>
+      <button id="btnWallsOnly">Só paredes</button>
+      <button id="btnUnhide" hidden>Reexibir móveis ocultos</button>
+    </div>
+    <div id="layerPanelList"></div>
+  </div>
+  <div id="bottom" class="ui">
+    <button id="btnLayers">☰ Camadas</button>
+    <button id="btnRedo">↺ Refazer A e B</button>
+    <button id="btnExit">Sair</button>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { parseDxf, decodeDxfBytes } from './dxf.js';
+
+const $ = id => document.getElementById(id);
+
+// ---------- Estado ----------
+const SCALES = [1, 5, 10, 20, 25, 50, 100];
+let scale = 20;                    // escala em uso, 1:scale (1 m no mundo = scale m reais)
+let nominalScale = 20;             // escala escolhida (guia da régua); após marcar B, scale = escala resultante de A–B
+let wallMode = 1;                  // 0 sem, 1 baixas, 2 altas
+const WALL_H = [0, 1.0, 2.7];
+const WALL_LABEL = ['sem', 'baixas', 'altas'];
+
+let dxfRaw = null, dxfName = '';
+let unitF = 1, unitSource = '', unitFromFile = false;
+let layerCfg = {};
+let drawings = [], drawIdx = 0;    // desenhos separados no mesmo arquivo (ex.: térreo e superior)
+let imp = null;                   // planta em metros reais, coords locais (x, z)
+let refRaw = { A: null, B: null }; // pontos de referência em coords do DXF
+let picking = 'A';
+
+let phase = 'A';                   // 'A' -> marcar A ; 'B' -> marcar B (régua) ; 'done'
+const aW = new THREE.Vector3(), bW = new THREE.Vector3();
+
+const fmt = (v, d = 2) => v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmtM = v => fmt(v) + ' m';
+const fmtA = v => fmt(v, 1) + ' m²';
+const fmtW = v => Math.abs(v) < 1 ? fmt(v * 100, 1) + ' cm' : fmtM(v);   // distância física no mundo
+const scaleNum = s => Number.isInteger(s) ? String(s) : fmt(s, 1);
+const scaleText = () => scale === 1 ? 'Escala 1:1 (real)' : `Escala 1:${scaleNum(scale)}`;
+
+// Tamanhos físicos (m) de rótulos e marcadores conforme a escala de uso
+function sizes() {
+  if (scale >= 10) return { label: 0.016, k: 1 };
+  if (scale >= 5)  return { label: 0.03,  k: 2 };
+  return { label: 0.07, k: 5 };
+}
+
+// ---------- Three.js ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.domElement.id = 'gl';
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(innerWidth, innerHeight);
+renderer.xr.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.01, 100);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x667788, 2.2));
+const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+sun.position.set(0.5, 1, 0.3);
+scene.add(sun);
+
+// Mira
+const reticle = new THREE.Mesh(
+  new THREE.RingGeometry(0.010, 0.014, 32).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: .9 }));
+reticle.renderOrder = 999;
+reticle.visible = false;
+scene.add(reticle);
+const reticlePos = new THREE.Vector3();
+
+// Planta (unidades internas = metros reais; escala do grupo = 1/scale)
+const plan = new THREE.Group();
+plan.visible = false;
+scene.add(plan);
+const importLayer = new THREE.Group();
+plan.add(importLayer);
+
+// ---------- Rótulos ----------
+const texCache = new Map();
+function labelTexture(text, color = '#ffffff', bg = 'rgba(0,0,0,0.65)') {
+  const key = text + color + bg;
+  if (texCache.has(key)) return texCache.get(key);
+  const c = document.createElement('canvas');
+  const ctx = c.getContext('2d');
+  const fs = 48;
+  ctx.font = `600 ${fs}px system-ui, sans-serif`;
+  const lines = text.split('\n');
+  c.width = Math.ceil(Math.max(...lines.map(l => ctx.measureText(l).width)) + 32);
+  c.height = Math.ceil(lines.length * fs * 1.2 + 16);
+  ctx.font = `600 ${fs}px system-ui, sans-serif`;
+  ctx.fillStyle = bg;
+  ctx.beginPath(); ctx.roundRect(0, 0, c.width, c.height, 18); ctx.fill();
+  ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  lines.forEach((l, i) => ctx.fillText(l, c.width / 2, 8 + fs * 1.2 * (i + 0.5)));
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const v = { tex, aspect: c.width / c.height, lines: lines.length };
+  if (texCache.size > 300) texCache.clear();
+  texCache.set(key, v);
+  return v;
+}
+function setLabel(spr, text, color, bg, worldH) {
+  const t = labelTexture(text, color, bg);
+  if (spr.material.map !== t.tex) { spr.material.map = t.tex; spr.material.needsUpdate = true; }
+  const h = worldH * t.lines;
+  spr.scale.set(h * t.aspect, h, 1);
+}
+function newSprite() {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false, transparent: true }));
+  s.renderOrder = 1000;
+  return s;
+}
+
+// ---------- Geometria ----------
+const COLORS = [0x4fc3f7, 0xffb74d, 0x81c784, 0xe57373, 0xba68c8, 0xfff176, 0x4db6ac, 0xf06292];
+function area(pts) {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; a += p.x * q.y - q.x * p.y; }
+  return Math.abs(a) / 2;
+}
+function centroid(pts) { const c = new THREE.Vector2(); pts.forEach(p => c.add(p)); return c.divideScalar(pts.length); }
+function inside(pt, pts) {
+  let r = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[i], b = pts[j];
+    if ((a.y > pt.y) !== (b.y > pt.y) && pt.x < (b.x - a.x) * (pt.y - a.y) / (b.y - a.y) + a.x) r = !r;
+  }
+  return r;
+}
+function clearGroup(group) {
+  group.traverse(o => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.material && !(o instanceof THREE.Sprite)) o.material.dispose();
+  });
+  group.clear();
+}
+
+// ---------- Importação DXF ----------
+const UNIT_BY_CODE = { 1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1 };
+const UNIT_NAME = { 0.001: 'milímetros', 0.01: 'centímetros', 1: 'metros', 0.0254: 'polegadas', 0.3048: 'pés' };
+const RE_HIDE = /(cota|dim|hach|hatch|defpoints|carimbo|viewport|vport|folha|sheet|cobertura|telhado)/i;
+const RE_WALL = /(parede|wall|alven|muro|a-wall)/i;
+const RE_ROOMLAYER = /(ambiente|area|room|comodo|cômodo|space|piso)/i;
+const RE_AREA = /^\s*A\s*=\s*([\d.,]+)\s*m/i;
+const parseNum = s => parseFloat(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s);
+
+// ---------- Esquadrias (portas e janelas) ----------
+// Numa planta 2D, porta e janela são só um vão na parede. Para o 3D:
+//  1. acha os vãos: duas "pontas" de parede alinhadas, frente a frente, sem parede entre elas;
+//  2. liga cada vão à etiqueta mais próxima (J3, P1, PV2…);
+//  3. lê o quadro de esquadrias (código · tipo · L × H · peitoril) para saber alturas;
+//  4. sem etiqueta/quadro: janela se houver linhas de caixilho no vão, senão porta (2,10 m).
+const CODE_RE = /^(PV|PJ|PC|JA|JB|J|P|V)\s?-?\d{1,3}[A-Z]?$/i;
+const DIM_RE = /([\d.,]+)\s*[×xX]\s*([\d.,]+)/;
+const normCode = s => s.toUpperCase().replace(/[\s-]/g, '');
+
+function readSchedule(texts) {
+  const sched = {}, tags = [];
+  const toM = v => v > 2000 ? v / 1000 : v > 20 ? v / 100 : v;     // quadro em m, cm ou mm
+  for (const c of texts) {
+    if (!CODE_RE.test(c.text.trim())) continue;
+    const tol = Math.max(c.h || 0, 1e-6) * 0.6;
+    const row = texts.filter(t => t !== c && t.x > c.x && Math.abs(t.y - c.y) <= tol).sort((a, b) => a.x - b.x);
+    const dimT = row.find(t => DIM_RE.test(t.text));
+    if (!dimT) { tags.push(c); continue; }                         // etiqueta no desenho
+    const m = dimT.text.match(DIM_RE);
+    const typeT = row.find(t => /janela|porta|v[ãa]o|basculante|maxim|correr|abrir/i.test(t.text));
+    const after = row.filter(t => t.x > dimT.x && /^\d+[.,]\d+$/.test(t.text.trim()));
+    const code = normCode(c.text);
+    const kind = typeT ? (/janela|basculante|maxim/i.test(typeT.text) ? 'janela' : /v[ãa]o|sem porta/i.test(typeT.text) ? 'vao' : 'porta')
+                       : (code[0] === 'J' ? 'janela' : 'porta');
+    sched[code] = { kind, L: toM(parseNum(m[1])), H: toM(parseNum(m[2])),
+                    sill: after.length ? toM(parseNum(after[0].text)) : (kind === 'janela' ? 1.0 : 0), type: typeT?.text || '' };
+  }
+  return { sched, tags };
+}
+
+function segHit(p, q, s, eps) {          // p→q cruza o segmento s (no miolo de p→q)?
+  const r = q.clone().sub(p), d = s.b.clone().sub(s.a);
+  const den = r.x * d.y - r.y * d.x;
+  if (Math.abs(den) < 1e-12) return false;
+  const w = s.a.clone().sub(p);
+  const t = (w.x * d.y - w.y * d.x) / den, u = (w.x * r.y - w.y * r.x) / den;
+  return t > eps && t < 1 - eps && u >= -1e-6 && u <= 1 + 1e-6;
+}
+function distPtSeg(p, s) {
+  const d = s.b.clone().sub(s.a), L2 = d.lengthSq();
+  const t = L2 ? THREE.MathUtils.clamp(p.clone().sub(s.a).dot(d) / L2, 0, 1) : 0;
+  return p.distanceTo(s.a.clone().add(d.multiplyScalar(t)));
+}
+
+function detectOpenings(segs, texts, T) {
+  const walls = segs.filter(s => layerCfg[s.layer]?.wall);
+  if (!walls.length) return [];
+  const len = s => s.a.distanceTo(s.b);
+  // pontas livres de parede: segmentos curtos (espessura) que não encostam no meio de outra parede
+  const caps = [];
+  for (const s of walls) {
+    const L = len(s);
+    if (L < 0.04 || L > 0.5) continue;
+    const m = s.a.clone().add(s.b).multiplyScalar(0.5);
+    if (walls.some(o => o !== s && len(o) > L + 0.01 && distPtSeg(m, o) < 0.005)) continue;
+    caps.push({ s, m, u: s.b.clone().sub(s.a).normalize(), L });
+  }
+  const cand = [];
+  for (let i = 0; i < caps.length; i++) for (let j = i + 1; j < caps.length; j++) {
+    const a = caps[i], b = caps[j];
+    if (Math.abs(a.u.dot(b.u)) < 0.995 || Math.abs(a.L - b.L) > 0.05) continue;
+    const v = b.m.clone().sub(a.m), d = v.length();
+    if (d < 0.3 || d > 4.5 || Math.abs(v.dot(a.u)) > 0.03) continue;
+    cand.push({ a, b, d });
+  }
+  cand.sort((x, y) => x.d - y.d);
+  const used = new Set(), ops = [];
+  for (const { a, b, d } of cand) {
+    if (used.has(a) || used.has(b)) continue;
+    if (walls.some(s => segHit(a.m, b.m, s, 0.01))) continue;         // tem parede atravessando: não é vão
+    const c = a.m.clone().add(b.m).multiplyScalar(0.5), n = b.m.clone().sub(a.m).normalize();
+    // as duas pontas do MESMO trecho de parede: há faces de parede correndo ao lado do "vão"
+    const solid = walls.some(s => {
+      const dv = s.b.clone().sub(s.a), L = dv.length();
+      if (L < 0.05 || Math.abs(dv.normalize().dot(n)) < 0.99) return false;
+      const ma = s.a.clone().sub(c), mb = s.b.clone().sub(c);
+      const off = Math.abs(ma.x * n.y - ma.y * n.x);
+      const pa = ma.dot(n), pb = mb.dot(n);
+      return off <= a.L / 2 + 0.01 && Math.min(pa, pb) < -0.01 && Math.max(pa, pb) > 0.01;
+    });
+    if (solid) continue;
+    used.add(a); used.add(b);
+    ops.push({ c, n, w: d, t: a.L, layer: a.s.layer });
+  }
+  // vão que termina na face de outra parede (não numa ponta): só vale se uma etiqueta do quadro confirmar a largura
+  for (const a of caps) {
+    if (used.has(a)) continue;
+    for (const sg of [1, -1]) {
+      const dir = new THREE.Vector2(-a.u.y, a.u.x).multiplyScalar(sg);
+      const far = a.m.clone().addScaledVector(dir, 4.5);
+      let best = Infinity;
+      for (const s of walls) {
+        if (s === a.s || !segHit(a.m, far, s, 0.005)) continue;
+        const r = far.clone().sub(a.m), dv = s.b.clone().sub(s.a), w0 = s.a.clone().sub(a.m);
+        const t = (w0.x * dv.y - w0.y * dv.x) / (r.x * dv.y - r.y * dv.x);
+        best = Math.min(best, t * 4.5);
+      }
+      if (best < 0.3 || best > 4.5) continue;
+      const c = a.m.clone().addScaledVector(dir, best / 2);
+      const solid = walls.some(s => {
+        const dv = s.b.clone().sub(s.a), L = dv.length();
+        if (L < 0.05 || Math.abs(dv.normalize().dot(dir)) < 0.99) return false;
+        const ma = s.a.clone().sub(c), mb = s.b.clone().sub(c);
+        const pa = ma.dot(dir), pb = mb.dot(dir);
+        return Math.abs(ma.x * dir.y - ma.y * dir.x) <= a.L / 2 + 0.01 && Math.min(pa, pb) < -0.01 && Math.max(pa, pb) > 0.01;
+      });
+      if (!solid) { ops.push({ c, n: dir, w: best, t: a.L, layer: a.s.layer, weak: true }); break; }
+    }
+  }
+
+  // classificação: etiqueta + quadro
+  const { sched, tags } = readSchedule(texts);
+  const tagPts = tags.map(t => ({ code: normCode(t.text), p: T(t.x, t.y) }));
+  const usedTag = new Set();
+  const pairs = [];
+  ops.forEach((op, i) => tagPts.forEach((tg, j) => {
+    const dist = tg.p.distanceTo(op.c);
+    if (dist > 1.5) return;
+    const L = sched[tg.code]?.L;
+    if (op.weak && !(L && Math.abs(L - op.w) <= 0.1)) return;
+    pairs.push({ i, j, s: dist + (L ? 3 * Math.abs(L - op.w) : 0.5) + (op.weak ? 0.5 : 0) });
+  }));
+  pairs.sort((x, y) => x.s - y.s);
+  const tagOf = new Map();
+  for (const p of pairs) if (!tagOf.has(p.i) && !usedTag.has(p.j)) { tagOf.set(p.i, tagPts[p.j].code); usedTag.add(p.j); }
+
+  const others = segs.filter(s => !layerCfg[s.layer]?.wall);
+  ops.forEach((op, i) => {
+    const code = tagOf.get(i);
+    const info = code && sched[code];
+    if (info) Object.assign(op, { code, kind: info.kind, sill: info.kind === 'janela' ? info.sill : 0, h: info.H, type: info.type });
+    else {
+      // sem quadro: pelo prefixo da etiqueta, ou por linhas de caixilho dentro do vão
+      let kind = code ? (code[0] === 'J' ? 'janela' : 'porta') : null;
+      if (!kind) {
+        const sash = others.some(s => {
+          const d = s.b.clone().sub(s.a), L = d.length();
+          if (L < op.w * 0.6 || Math.abs(d.normalize().dot(op.n)) < 0.99) return false;
+          const m = s.a.clone().add(s.b).multiplyScalar(0.5).sub(op.c);
+          return Math.abs(m.dot(op.n)) < op.w / 2 && Math.abs(m.x * op.n.y - m.y * op.n.x) <= op.t / 2 + 0.01;
+        });
+        kind = sash ? 'janela' : 'porta';
+      }
+      Object.assign(op, { code: code || '', kind, sill: kind === 'janela' ? 1.0 : 0, h: kind === 'janela' ? 1.1 : 2.1, type: '' });
+    }
+  });
+  return ops.filter(op => !op.weak || op.code);
+}
+
+// Separa desenhos distantes entre si (ex.: duas plantas lado a lado na mesma folha)
+function computeDrawings() {
+  const segs = dxfRaw.segs.filter(s => layerCfg[s.layer]?.show);
+  const gap = 3 / unitF;
+  const groups = axis => {
+    const iv = segs.map(s => axis === 'x' ? [Math.min(s.x1, s.x2), Math.max(s.x1, s.x2)] : [Math.min(s.y1, s.y2), Math.max(s.y1, s.y2)])
+                   .sort((a, b) => a[0] - b[0]);
+    const out = [];
+    for (const [a, b] of iv) {
+      const last = out[out.length - 1];
+      if (last && a <= last.hi + gap) { last.hi = Math.max(last.hi, b); last.n++; }
+      else out.push({ lo: a, hi: b, n: 1 });
+    }
+    return out.filter(g => g.n >= Math.max(5, segs.length * 0.03));
+  };
+  let axis = 'x', gs = groups('x');
+  if (gs.length < 2) { const gy = groups('y'); if (gy.length > 1) { axis = 'y'; gs = gy.reverse(); } }
+  if (gs.length < 2) { drawings = [{ axis, lo: -Infinity, hi: Infinity, name: 'Tudo' }]; }
+  else drawings = gs.map((g, i) => {
+    const inG = t => { const v = axis === 'x' ? t.x : t.y; return v >= g.lo - gap / 2 && v <= g.hi + gap / 2; };
+    const tx = dxfRaw.texts.filter(inG).map(t => t.text);
+    const title = tx.find(s => /pavimento/i.test(s)) || tx.find(s => /t[ée]rreo|superior|subsolo|mezanino|planta baixa/i.test(s));
+    let name = title ? title.replace(/^planta( baixa)?\s*[—–-]\s*/i, '') : `Desenho ${i + 1}`;
+    name = name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
+    return { axis, lo: g.lo - gap / 2, hi: g.hi + gap / 2, name };
+  });
+  if (drawIdx >= drawings.length) drawIdx = 0;
+  alignDrawings(segs);
+  updateFloorButton();
+  $('drawRow').hidden = drawings.length < 2;
+  $('btnFloor').hidden = drawings.length < 2;
+  $('selDraw').innerHTML = drawings.map((d, i) => `<option value="${i}">${d.name.replace(/</g, '&lt;')}</option>`).join('');
+  $('selDraw').value = String(drawIdx);
+}
+const inRange = (d, x, y) => { const v = d.axis === 'x' ? x : y; return v >= d.lo && v <= d.hi; };
+
+// Deslocamento de cada desenho em relação ao primeiro, para sobrepor pavimentos.
+// 1º: textos iguais nos dois desenhos (ex.: "FRENTE", "RECUO FRONTAL") → deslocamento mais frequente.
+// 2º (sem textos repetidos): canto inferior esquerdo de cada desenho.
+function alignDrawings(segs) {
+  if (drawings.length < 2) { drawings.forEach(d => d.off = [0, 0]); return; }
+  const tx = drawings.map(d => dxfRaw.texts.filter(t => inRange(d, t.x, t.y)));
+  const bb = drawings.map(d => bboxOf(segs.filter(s => inRange(d, (s.x1 + s.x2) / 2, (s.y1 + s.y2) / 2))));
+  drawings.forEach((d, k) => {
+    if (k === 0) { d.off = [0, 0]; return; }
+    const votes = new Map();
+    for (const a of tx[0]) for (const b of tx[k]) if (a.text === b.text && a.text.length >= 3) {
+      const key = `${(b.x - a.x).toFixed(3)},${(b.y - a.y).toFixed(3)}`;
+      votes.set(key, (votes.get(key) || 0) + 1);
+    }
+    let best = null, n = 0;
+    for (const [key, c] of votes) if (c > n) { n = c; best = key; }
+    d.off = n >= 3 ? best.split(',').map(Number) : [bb[k].x0 - bb[0].x0, bb[k].y0 - bb[0].y0];
+    d.alignedBy = n >= 3 ? 'textos' : 'contorno';
+  });
+}
+
+// Troca de pavimento mantendo A e B nos mesmos pontos físicos
+function switchDrawing(k) {
+  if (k === drawIdx || !drawings[k]) return;
+  const o0 = drawings[drawIdx].off || [0, 0], o1 = drawings[k].off || [0, 0];
+  const dx = o1[0] - o0[0], dy = o1[1] - o0[1];
+  for (const key of ['A', 'B']) if (refRaw[key]) refRaw[key] = [refRaw[key][0] + dx, refRaw[key][1] + dy];
+  drawIdx = k;
+  $('selDraw').value = String(k);
+  buildImport();
+  applyScale();                       // redesenha e replota (A→A, B→B) na mesma escala
+  if (!$('layerPanel').hidden) renderArLayers();
+  updateFloorButton();
+}
+const floorName = () => drawings.length > 1 ? drawings[drawIdx].name.replace(/^pavimento\s+/i, '') : '';
+function updateFloorButton() {
+  const n = floorName();
+  $('btnFloor').textContent = n ? `Pavimento: ${n.charAt(0).toUpperCase() + n.slice(1)} ▸` : '';
+}
+
+const inDraw = (x, y) => { const d = drawings[drawIdx]; if (!d) return true; const v = d.axis === 'x' ? x : y; return v >= d.lo && v <= d.hi; };
+
+function bboxOf(segs) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const s of segs) {
+    x0 = Math.min(x0, s.x1, s.x2); x1 = Math.max(x1, s.x1, s.x2);
+    y0 = Math.min(y0, s.y1, s.y2); y1 = Math.max(y1, s.y1, s.y2);
+  }
+  return { x0, y0, x1, y1 };
+}
+
+function loadDxfText(text, name) {
+  const raw = parseDxf(text);
+  if (!raw.segs.length) throw new Error('Nenhuma linha encontrada no arquivo.');
+  dxfRaw = raw; dxfName = name;
+  unitFromFile = !!UNIT_BY_CODE[raw.insunits];
+  if (unitFromFile) { unitF = UNIT_BY_CODE[raw.insunits]; unitSource = 'do arquivo'; }
+  else {
+    const b = bboxOf(raw.segs);
+    const ext = Math.max(b.x1 - b.x0, b.y1 - b.y0);
+    unitF = ext > 5000 ? 0.001 : ext > 400 ? 0.01 : 1;
+    unitSource = 'estimada — confira';
+  }
+  $('selUnit').value = String(unitF);
+  layerCfg = {};
+  for (const n of Object.keys(raw.layers)) layerCfg[n] = { show: !RE_HIDE.test(n), wall: RE_WALL.test(n) };
+  refRaw = { A: null, B: null };
+  hiddenObjs = new Set();
+  drawIdx = 0;
+  computeDrawings();
+  buildImport();
+  renderLayerList();
+}
+
+function buildImport() {
+  if (!dxfRaw) { imp = null; rebuildImport(); return; }
+  const inDrawing = dxfRaw.segs.filter(s => inDraw((s.x1 + s.x2) / 2, (s.y1 + s.y2) / 2));
+  const visible = inDrawing.filter(s => layerCfg[s.layer]?.show);
+  const b = bboxOf(visible.length ? visible : dxfRaw.segs);
+  const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+  // DXF (X, Y para cima) -> local (x, z) em metros; frente do desenho (Y menor) fica em z maior
+  const T = (x, y) => new THREE.Vector2((x - cx) * unitF, -(y - cy) * unitF);
+  const Tinv = v => [v.x / unitF + cx, -v.y / unitF + cy];
+
+  // todas as camadas do desenho entram (as ocultas ficam prontas para ligar no AR sem recalcular)
+  const segs = inDrawing.map(s => ({ a: T(s.x1, s.y1), b: T(s.x2, s.y2), layer: s.layer,
+                                     y1: (s.z1 || 0) * unitF, y2: (s.z2 || 0) * unitF, th: !!s.th, cl: !!s.cl }))
+                        .filter(s => s.a.distanceTo(s.b) > 0.005);
+  // contornos fechados no chão (sem espessura própria): viram paredes maciças nas camadas de parede
+  const solids = dxfRaw.polys.filter(p => !p.th && !p.z && inDraw(...p.pts[0]))
+                             .map(p => ({ layer: p.layer, pts: p.pts.map(([x, y]) => T(x, y)) }));
+  // volumes do próprio arquivo (espessura, 3DFACE, malhas): faces 3D em coords locais
+  const faces = (dxfRaw.faces || []).filter(f => {
+    const n = f.pts.length;
+    return inDraw(f.pts.reduce((s, p) => s + p[0], 0) / n, f.pts.reduce((s, p) => s + p[1], 0) / n);
+  }).map(f => ({ layer: f.layer, obj: f.obj, pts: f.pts.map(([x, y, z]) => { const v = T(x, y); return new THREE.Vector3(v.x, z * unitF, v.y); }) }));
+  const texts = dxfRaw.texts.filter(t => inDraw(t.x, t.y));
+
+  // Ambientes: um texto com cara de nome vira cômodo quando
+  //  - está dentro de uma polilinha fechada de camada de ambientes/pisos (ganha contorno e área), ou
+  //  - tem um texto de área ("A = 12,34 m²") logo ao lado (só rótulo, com a área do projeto)
+  const cand = dxfRaw.polys.filter(p => RE_ROOMLAYER.test(p.layer) && inDraw(...p.pts[0])).map(p => {
+    const pts = p.pts.map(([x, y]) => T(x, y));
+    return { pts, a: area(pts) };
+  }).filter(c => c.a >= 1 && c.a <= 300);
+  const areas = texts.filter(t => RE_AREA.test(t.text)).map(t => ({ p: T(t.x, t.y), v: parseNum(t.text.match(RE_AREA)[1]) }));
+  const isName = t => t.length <= 30 && /[A-Za-zÀ-ú]{3,}/.test(t) && !RE_AREA.test(t) &&
+                      !/(m²|m2|=|cer[aâ]mic|porcel|^h\s*[:=])/i.test(t);
+  // só textos de camadas visíveis; nomes repetidos (mesmo texto a menos de 1,5 m) contam uma vez
+  const names = [];
+  for (const t of texts) {
+    if (!layerCfg[t.layer]?.show || !isName(t.text)) continue;
+    const p = T(t.x, t.y);
+    const name = t.text.charAt(0) + t.text.slice(1).toLowerCase();
+    if (!names.some(n => n.name === name && n.p.distanceTo(p) < 1.5)) names.push({ name, p });
+  }
+  // casa cada nome com o texto de área mais próximo (de preferência logo abaixo dele), sem repetir
+  const pairs = [];
+  names.forEach((n, i) => areas.forEach((a, j) => {
+    const d = a.p.distanceTo(n.p);
+    if (d < 1.5) pairs.push({ i, j, s: d + (a.p.y < n.p.y ? 1 : 0) + Math.abs(a.p.x - n.p.x) * 0.5 });   // z local cresce para baixo
+  }));
+  pairs.sort((a, b) => a.s - b.s);
+  const nameArea = new Map(), usedA = new Set();
+  for (const pr of pairs) if (!nameArea.has(pr.i) && !usedA.has(pr.j)) { nameArea.set(pr.i, areas[pr.j]); usedA.add(pr.j); }
+  const used = new Set(), roomsI = [];
+  names.forEach((n, i) => {
+    let poly = null;
+    for (const c of cand) if (!used.has(c) && inside(n.p, c.pts) && (!poly || c.a < poly.a)) poly = c;
+    const near = nameArea.get(i);
+    if (!poly && !near) return;
+    if (poly) used.add(poly);
+    roomsI.push({ name: n.name, pts: poly?.pts, pos: poly ? centroid(poly.pts) : n.p, area: near ? near.v : poly.a });
+  });
+
+  // Vértices (cantos) para escolher A e B
+  const seen = new Set(), verts = [], wallVerts = [];
+  for (const s of segs) {
+    const cfg = layerCfg[s.layer];
+    if (!cfg?.show) continue;
+    for (const v of [s.a, s.b]) {
+      const k = `${v.x.toFixed(3)},${v.y.toFixed(3)}`;
+      if (seen.has(k)) continue;
+      seen.add(k); verts.push(v); if (cfg.wall) wallVerts.push(v);
+    }
+  }
+  const openings = detectOpenings(segs, texts, T);
+  imp = { segs, faces, solids, rooms: roomsI, verts, T, Tinv, openings, w: (b.x1 - b.x0) * unitF, h: (b.y1 - b.y0) * unitF,
+          minX: (b.x0 - cx) * unitF, maxX: (b.x1 - cx) * unitF, minZ: -(b.y1 - cy) * unitF, maxZ: -(b.y0 - cy) * unitF };
+
+  // Padrão: A = canto frontal esquerdo, B = canto do fundo esquerdo (preferindo cantos de parede)
+  if (!refRaw.A || !refRaw.B) setDefaultRefs(wallVerts.length ? wallVerts : verts, texts);
+
+  rebuildImport();
+  updateImportInfo();
+  drawRefCanvas();
+}
+
+function nearest(list, x, z) {
+  let best = null, bd = Infinity;
+  for (const v of list) { const d = (v.x - x) ** 2 + (v.y - z) ** 2; if (d < bd) { bd = d; best = v; } }
+  return best;
+}
+// Frente: pelo texto "FRENTE" (e "FUNDO") do desenho; sem eles, a parte de baixo do desenho.
+// "Esquerda" é a de quem está na frente olhando para a casa.
+function setDefaultRefs(list, texts) {
+  const pts = list.map(v => imp.Tinv(v));                     // coords do DXF (Y para cima)
+  const c = pts.reduce((s, p) => [s[0] + p[0] / pts.length, s[1] + p[1] / pts.length], [0, 0]);
+  const fr = texts.find(t => /\bfrente\b/i.test(t.text));
+  const fu = texts.find(t => /\bfundos?\b/i.test(t.text) && !/recuo/i.test(t.text));
+  let f = [0, -1];
+  if (fr && fu) f = [fr.x - fu.x, fr.y - fu.y];
+  else if (fr) f = [fr.x - c[0], fr.y - c[1]];
+  else if (fu) f = [c[0] - fu.x, c[1] - fu.y];
+  f = Math.abs(f[0]) > Math.abs(f[1]) ? [Math.sign(f[0]), 0] : [0, Math.sign(f[1]) || -1];
+  const l = [f[1], -f[0]];
+  const best = (sf) => {
+    let bi = 0, bs = -Infinity;
+    pts.forEach((p, i) => { const s = sf * (f[0] * p[0] + f[1] * p[1]) + l[0] * p[0] + l[1] * p[1]; if (s > bs + 1e-9) { bs = s; bi = i; } });
+    return pts[bi];
+  };
+  refRaw.A = best(1); refRaw.B = best(-1);
+  frontDir = f;
+}
+let frontDir = [0, -1];
+const refLocal = k => refRaw[k] && imp ? imp.T(...refRaw[k]) : null;
+
+// ---------- Modo corte: paredes perto da visão ficam baixas ----------
+// Círculo em volta da câmera (medido no chão): dentro dele, a parede acima de 1 m some. Acompanha quem anda pelo cômodo.
+const CUT_LOW = 1.0, CUT_RADIUS = 2.5;    // metros reais
+let cutOn = false;
+const cutU = {
+  uCut: { value: 0 }, uP0: { value: new THREE.Vector3() },
+  uR: { value: 0.1 }, uLowY: { value: 0 },
+};
+function cutaway(mat) {
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, cutU);
+    sh.vertexShader = 'varying vec3 vCutW;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n vCutW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = 'varying vec3 vCutW;\nuniform float uCut, uR, uLowY;\nuniform vec3 uP0;\n' +
+      sh.fragmentShader.replace('void main() {', `void main() {
+        if (uCut > 0.5 && vCutW.y > uLowY && length(vCutW.xz - uP0.xz) < uR) discard;`);
+  };
+  mat.customProgramCacheKey = () => 'cutaway';
+  return mat;
+}
+function updateCut() {
+  cutU.uCut.value = cutOn && plan.visible ? 1 : 0;
+  if (!cutU.uCut.value) return;
+  const s = phase === 'B' ? liveScale : scale;
+  cutU.uLowY.value = plan.position.y + CUT_LOW / s;
+  cutU.uR.value = CUT_RADIUS / s;
+  cutU.uP0.value.copy(camPos);
+}
+
+let layerObjs = {}, roomsObj = null, showRooms = true;
+function applyLayerVisibility() {
+  for (const [name, grp] of Object.entries(layerObjs)) grp.visible = !!layerCfg[name]?.show;
+  if (roomsObj) roomsObj.visible = showRooms;
+}
+
+// Faces 3D (polígonos planos) -> triângulos. Polígonos com mais de 4 lados: projeta no plano dominante.
+function facesGeometry(faces) {
+  const pos = [];
+  const n = new THREE.Vector3();
+  for (const { pts } of faces) {
+    if (pts.length <= 4) {
+      for (let k = 1; k + 1 < pts.length; k++) for (const p of [pts[0], pts[k], pts[k + 1]]) pos.push(p.x, p.y, p.z);
+      continue;
+    }
+    n.set(0, 0, 0);                                   // normal de Newell
+    pts.forEach((p, k) => { const q = pts[(k + 1) % pts.length]; n.x += (p.y - q.y) * (p.z + q.z); n.y += (p.z - q.z) * (p.x + q.x); n.z += (p.x - q.x) * (p.y + q.y); });
+    const ax = Math.abs(n.x) > Math.abs(n.y) && Math.abs(n.x) > Math.abs(n.z) ? 'x' : Math.abs(n.y) > Math.abs(n.z) ? 'y' : 'z';
+    const p2 = pts.map(p => ax === 'x' ? new THREE.Vector2(p.y, p.z) : ax === 'y' ? new THREE.Vector2(p.x, p.z) : new THREE.Vector2(p.x, p.y));
+    for (const t of THREE.ShapeUtils.triangulateShape(p2, [])) for (const i of t) pos.push(pts[i].x, pts[i].y, pts[i].z);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+// Paredes maciças: cada contorno fechado vira um prisma (laterais + tampo) de y0 a y1.
+// Linhas soltas (paredes desenhadas só com as faces) viram placas verticais.
+function prismGeometry(polys, y0, y1, lines = []) {
+  const pos = [];
+  const quad = (a, b) => pos.push(a.x, y0, a.y, b.x, y0, b.y, b.x, y1, b.y, a.x, y0, a.y, b.x, y1, b.y, a.x, y1, a.y);
+  for (const { pts } of polys) {
+    if (pts.length < 3) continue;
+    pts.forEach((p, k) => quad(p, pts[(k + 1) % pts.length]));
+    for (const t of THREE.ShapeUtils.triangulateShape(pts, [])) {
+      for (const i of t) pos.push(pts[i].x, y1, pts[i].y);                  // tampo
+      for (const i of [...t].reverse()) pos.push(pts[i].x, y0, pts[i].y);   // base
+    }
+  }
+  for (const { a, b } of lines) quad(a, b);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+// ---------- Móveis: cada volume é um objeto que pode ser ocultado (fica a sombra no chão) ----------
+let hiddenObjs = new Set(), furniture = [], hideOn = false, aimed = null;
+const furnMat = new THREE.MeshLambertMaterial({ color: 0xd7ccc8, transparent: true, opacity: 0.9, side: THREE.DoubleSide });
+const furnHi = new THREE.MeshLambertMaterial({ color: 0xff8a65, emissive: 0x5d1f00, side: THREE.DoubleSide });
+const edgeMat = new THREE.LineBasicMaterial({ color: 0x5d4037 });
+const shadowMat = new THREE.MeshBasicMaterial({ color: 0x263238, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false });
+const shadowHi = new THREE.MeshBasicMaterial({ color: 0xff8a65, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false });
+const shadowLine = new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.08, gapSize: 0.06 });
+
+function hull2(pts) {                       // casca convexa (x, z)
+  const P = [...pts].sort((a, b) => a.x - b.x || a.y - b.y);
+  const cr = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lo = [], up = [];
+  for (const p of P) { while (lo.length > 1 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 1e-12) lo.pop(); lo.push(p); }
+  for (const p of P.reverse()) { while (up.length > 1 && cr(up[up.length - 2], up[up.length - 1], p) <= 1e-12) up.pop(); up.push(p); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+// Junta peças de um mesmo móvel: na mesma camada, quando o centro (em planta) de uma cai dentro da outra
+// (tampo + pernas, bancada + cooktop, faces soltas de uma caixa).
+function furnitureObjects(faces) {
+  const by = new Map();
+  for (const f of faces) { if (!by.has(f.obj)) by.set(f.obj, []); by.get(f.obj).push(f); }
+  const objs = [...by.values()].map(fs => {
+    const b = { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity };
+    for (const f of fs) for (const p of f.pts) { b.x0 = Math.min(b.x0, p.x); b.x1 = Math.max(b.x1, p.x); b.z0 = Math.min(b.z0, p.z); b.z1 = Math.max(b.z1, p.z); }
+    return { fs, b, a: (b.x1 - b.x0) * (b.z1 - b.z0) };
+  });
+  const par = objs.map((_, i) => i), find = i => par[i] === i ? i : (par[i] = find(par[i]));
+  const tol = 0.01;
+  objs.forEach((o, i) => objs.forEach((q, j) => {
+    if (i === j || q.a < o.a) return;
+    const cx = (o.b.x0 + o.b.x1) / 2, cz = (o.b.z0 + o.b.z1) / 2;
+    if (cx >= q.b.x0 - tol && cx <= q.b.x1 + tol && cz >= q.b.z0 - tol && cz <= q.b.z1 + tol) par[find(i)] = find(j);
+  }));
+  const groups = new Map();
+  objs.forEach((o, i) => { const r = find(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(...o.fs); });
+  return [...groups.values()];
+}
+function addFurniture(grp, layer, faces) {
+  for (const fs of furnitureObjects(faces)) {
+    const key = layer + '#' + Math.min(...fs.map(f => f.obj));
+    const g = facesGeometry(fs);
+    const vol = new THREE.Group();
+    const mesh = new THREE.Mesh(g, furnMat);
+    vol.add(mesh, new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), edgeMat));
+    // sombra: contorno do móvel projetado no chão
+    const h = hull2(fs.flatMap(f => f.pts.map(p => new THREE.Vector2(p.x, p.z))));
+    const sh = new THREE.Group();
+    if (h.length >= 3) {
+      const fill = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(h.map(p => new THREE.Vector2(p.x, -p.y)))), shadowMat);
+      fill.rotation.x = -Math.PI / 2; fill.position.y = 0.01;
+      const ln = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(h.map(p => new THREE.Vector3(p.x, 0.012, p.y))), shadowLine);
+      ln.computeLineDistances();
+      sh.add(fill, ln);
+      fill.userData.key = key;
+    }
+    mesh.userData.key = key;
+    const it = { key, vol, sh, mesh, fill: sh.children[0] };
+    furniture.push(it);
+    grp.add(vol, sh);
+  }
+  applyHidden();
+}
+function applyHidden() {
+  for (const it of furniture) {
+    const hid = hiddenObjs.has(it.key);
+    it.vol.visible = !hid; it.sh.visible = hid;
+    it.mesh.material = !hid && aimed === it ? furnHi : furnMat;
+    if (it.fill) it.fill.material = hid && aimed === it ? shadowHi : shadowMat;
+  }
+  updateHideButton();
+}
+function shownInScene(o) { for (; o; o = o.parent) if (!o.visible) return false; return true; }
+// móvel (ou sombra) na direção da mira: raio da câmera até o anel; sem anel, para a frente da câmera
+const pickRay = new THREE.Raycaster(), pickDir = new THREE.Vector3();
+function pickFurniture() {
+  if (!furniture.length || !plan.visible) return null;
+  if (reticle.visible) pickDir.copy(reticlePos).sub(camPos).normalize();
+  else (xrSession ? renderer.xr.getCamera() : camera).getWorldDirection(pickDir);
+  pickRay.set(camPos, pickDir);
+  const targets = furniture.map(it => hiddenObjs.has(it.key) ? it.fill : it.mesh).filter(o => o && shownInScene(o));
+  const hit = pickRay.intersectObjects(targets, false)[0];
+  return hit ? furniture.find(it => it.key === hit.object.userData.key) : null;
+}
+function updateAim() {
+  const a = hideOn && phase === 'done' ? pickFurniture() : null;
+  if (a !== aimed) { aimed = a; applyHidden(); }
+}
+function toggleAimed() {
+  const it = pickFurniture();
+  if (!it) { flash('Mire num móvel (ou na sombra de um móvel oculto) e toque.'); return; }
+  if (hiddenObjs.has(it.key)) hiddenObjs.delete(it.key); else hiddenObjs.add(it.key);
+  aimed = null;
+  applyHidden();
+}
+function updateHideButton() {
+  const b = $('btnHide');
+  if (!b) return;
+  b.hidden = !furniture.length;
+  b.textContent = `👁 Ocultar: ${hideOn ? 'ligado' : 'desl.'}` + (hiddenObjs.size ? ` (${hiddenObjs.size})` : '');
+  b.classList.toggle('on', hideOn);
+  $('btnUnhide').hidden = !hiddenObjs.size;
+}
+
+function rebuildImport() {
+  clearGroup(importLayer);
+  layerObjs = {};
+  furniture = []; aimed = null;
+  updateHideButton();
+  if (!imp) return;
+  // um grupo por camada: ligar/desligar é só trocar a visibilidade
+  const byLayer = {}, facesBy = {};
+  for (const s of imp.segs) (byLayer[s.layer] ||= []).push(s);
+  for (const f of imp.faces) { (facesBy[f.layer] ||= []).push(f); byLayer[f.layer] ||= []; }
+  const H = WALL_H[wallMode];
+  for (const [name, list] of Object.entries(byLayer)) {
+    const wall = layerCfg[name]?.wall;
+    const grp = new THREE.Group();
+    const pos = [];
+    for (const { a, b, y1, y2 } of list) pos.push(a.x, y1 || 0.012, a.y, b.x, y2 || 0.012, b.y);
+    if (pos.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      grp.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: wall ? 0xffd54f : 0xe3f2fd })));
+    }
+    // volumes que vêm no arquivo têm prioridade: aparecem como estão, sem altura inventada
+    if (facesBy[name] && !wall) addFurniture(grp, name, facesBy[name]);
+    else if (facesBy[name]) {
+      const gf = facesGeometry(facesBy[name]);
+      const mat = new THREE.MeshLambertMaterial({ color: wall ? 0xffcc80 : 0xd7ccc8, transparent: true, opacity: wall ? 0.6 : 0.85, side: THREE.DoubleSide });
+      grp.add(new THREE.Mesh(gf, wall ? cutaway(mat) : mat));
+      grp.add(new THREE.LineSegments(new THREE.EdgesGeometry(gf, 25), new THREE.LineBasicMaterial({ color: 0x5d4037 })));
+    }
+    // só linhas 2D no chão viram parede; contornos fechados viram blocos maciços (com tampo)
+    const flat = list.filter(s => !s.th && !s.y1 && !s.y2 && !s.cl);
+    const polys = imp.solids.filter(p => p.layer === name);
+    if (wall && H > 0 && (flat.length || polys.length)) {
+      const wallMat = cutaway(new THREE.MeshLambertMaterial({ color: 0xf3e5c8, side: THREE.DoubleSide }));
+      const gw = prismGeometry(polys, 0, H, flat);
+      grp.add(new THREE.Mesh(gw, wallMat));
+      grp.add(new THREE.LineSegments(new THREE.EdgesGeometry(gw, 30), cutaway(new THREE.LineBasicMaterial({ color: 0x8d6e63 }))));
+      // vãos: parede abaixo do peitoril e acima da janela/porta; vidro nas janelas
+      const glassMat = cutaway(new THREE.MeshLambertMaterial({ color: 0x81d4fa, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }));
+      const box = (op, y0, y1, mat, thick) => {
+        y1 = Math.min(y1, H);
+        if (y1 - y0 < 0.005) return;
+        const m = new THREE.Mesh(new THREE.BoxGeometry(op.w, y1 - y0, thick), mat);
+        m.position.set(op.c.x, (y0 + y1) / 2, op.c.y);
+        m.rotation.y = -Math.atan2(op.n.y, op.n.x);
+        grp.add(m);
+      };
+      for (const op of imp.openings) if (op.layer === name) {
+        if (op.kind === 'janela') {
+          box(op, 0, op.sill, wallMat, op.t);
+          box(op, op.sill + op.h, H, wallMat, op.t);
+          box(op, op.sill, op.sill + op.h, glassMat, 0.02);
+        } else box(op, op.h, H, wallMat, op.t);
+      }
+    }
+    grp.visible = !!layerCfg[name]?.show;
+    layerObjs[name] = grp;
+    importLayer.add(grp);
+  }
+  roomsObj = new THREE.Group();
+  roomsObj.visible = showRooms;
+  importLayer.add(roomsObj);
+  const sz = sizes();
+  imp.rooms.forEach((r, i) => {
+    if (r.pts) {
+      const shape = new THREE.Shape(r.pts.map(p => new THREE.Vector2(p.x, -p.y)));
+      const floor = new THREE.Mesh(new THREE.ShapeGeometry(shape),
+        new THREE.MeshBasicMaterial({ color: COLORS[i % COLORS.length], transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }));
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.y = 0.005;
+      roomsObj.add(floor);
+    }
+    const c = r.pos;
+    const spr = newSprite();
+    setLabel(spr, `${r.name}\n${fmtA(r.area)}`, '#ffffff', 'rgba(20,40,70,0.75)', sz.label * scale);
+    spr.position.set(c.x, 0.05 + sz.label * scale, c.y);
+    roomsObj.add(spr);
+  });
+  // A e B marcados na própria planta
+  for (const [k, color] of [['A', '#00e676'], ['B', '#ff5252']]) {
+    const p = refLocal(k);
+    if (!p) continue;
+    const spr = newSprite();
+    setLabel(spr, k, color, 'rgba(0,0,0,0.75)', sz.label * scale);
+    spr.position.set(p.x, sz.label * scale * 1.2, p.y);
+    importLayer.add(spr);
+  }
+}
+
+function updateImportInfo() {
+  $('importPanel').hidden = !dxfRaw;
+  $('refPanel').hidden = !dxfRaw;
+  $('btnAR').disabled = !imp || arUnsupported;
+  $('btnPreview').disabled = !imp;
+  if (!imp) return;
+  $('unitRow').hidden = unitFromFile;
+  const big = Math.max(imp.w, imp.h) > 60, tiny = Math.max(imp.w, imp.h) < 2;
+  $('importInfo').innerHTML =
+    `<b>${dxfName}</b><br>Planta: <b>${fmt(imp.w, 1)} × ${fmt(imp.h, 1)} m</b> · ${imp.rooms.length} ambiente(s)` +
+    (imp.rooms.length ? ` · ${fmtA(imp.rooms.reduce((s, r) => s + r.area, 0))}` : '') +
+    (imp.openings.length ? `<br>Esquadrias: ${imp.openings.filter(o => o.kind === 'janela').length} janela(s), ` +
+      `${imp.openings.filter(o => o.kind !== 'janela').length} porta(s)/vão(s)` : '') +
+    (big ? `<br><span class="warn">⚠️ Desenho muito grande: confira a unidade ou desligue camadas de cortes/fachadas/carimbo.</span>` : '') +
+    (tiny ? `<br><span class="warn">⚠️ Desenho muito pequeno: confira a unidade.</span>` : '');
+  updateRefInfo();
+}
+
+function updateRefInfo() {
+  if (!imp) return;
+  const A = refLocal('A'), B = refLocal('B');
+  const d = A.distanceTo(B);
+  $('refInfo').innerHTML =
+    `A→B na planta: <b>${fmtM(d)}</b><br>` +
+    `Na ${scaleText().toLowerCase()}: <b>${fmtW(d / scale)}</b> entre A e B · planta ocupa ${fmtW(imp.w / scale)} × ${fmtW(imp.h / scale)}`;
+}
+
+function renderLayerList() {
+  const names = Object.keys(dxfRaw.layers).sort((a, b) => dxfRaw.layers[b] - dxfRaw.layers[a]);
+  const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  $('layerList').innerHTML = `<table><tr><th>Camada</th><th>Itens</th><th>Ver</th><th>Parede 3D</th></tr>` +
+    names.map((n, k) => `<tr><td>${esc(n)}</td><td class="c">${dxfRaw.layers[n]}</td>` +
+      `<td class="c"><input type="checkbox" data-k="${k}" data-f="show" ${layerCfg[n].show ? 'checked' : ''}></td>` +
+      `<td class="c"><input type="checkbox" data-k="${k}" data-f="wall" ${layerCfg[n].wall ? 'checked' : ''}></td></tr>`).join('') +
+    `</table>`;
+  $('layerList').querySelectorAll('input').forEach(el => el.onchange = () => {
+    layerCfg[names[+el.dataset.k]][el.dataset.f] = el.checked;
+    if (el.dataset.f === 'show') computeDrawings();
+    buildImport();
+  });
+}
+
+// ---------- Escolha de A e B na planta (2D) ----------
+const rc = $('refCanvas');
+let view = null;   // transformação local -> pixels
+function drawRefCanvas() {
+  if (!imp || $('refPanel').hidden) return;
+  const dpr = devicePixelRatio || 1;
+  // altura do mapa acompanha o formato da planta
+  rc.style.height = Math.round(THREE.MathUtils.clamp(rc.clientWidth * imp.h / Math.max(imp.w, 0.01) + 48, 180, 460)) + 'px';
+  const W = rc.clientWidth, H = rc.clientHeight;
+  if (!W) return;
+  rc.width = W * dpr; rc.height = H * dpr;
+  const ctx = rc.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const pad = 24;
+  const s = Math.min((W - 2 * pad) / Math.max(imp.w, 0.01), (H - 2 * pad) / Math.max(imp.h, 0.01));
+  const ox = W / 2, oy = H / 2;
+  view = { s, ox, oy };
+  const P = v => [ox + v.x * s, oy + v.y * s];
+  imp.rooms.forEach((r, i) => {
+    if (!r.pts) return;
+    ctx.beginPath();
+    r.pts.forEach((p, k) => { const [x, y] = P(p); k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.closePath();
+    ctx.fillStyle = '#' + COLORS[i % COLORS.length].toString(16).padStart(6, '0') + '33';
+    ctx.fill();
+  });
+  for (const wall of [false, true]) {
+    ctx.beginPath();
+    for (const sg of imp.segs) if (layerCfg[sg.layer]?.show && !!layerCfg[sg.layer].wall === wall) { const [x1, y1] = P(sg.a), [x2, y2] = P(sg.b); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); }
+    ctx.strokeStyle = wall ? '#ffd54f' : '#90a4ae';
+    ctx.lineWidth = wall ? 1.4 : 0.8;
+    ctx.stroke();
+  }
+  ctx.font = '600 11px system-ui';
+  ctx.fillStyle = '#cfd8dc'; ctx.textAlign = 'center';
+  ctx.font = '600 10px system-ui';
+  imp.rooms.forEach(r => { const [x, y] = P(r.pos); ctx.fillText(r.name, x, y); });
+  const A = refLocal('A'), B = refLocal('B');
+  if (A && B) {
+    const [ax, ay] = P(A), [bx, by] = P(B);
+    ctx.setLineDash([6, 4]); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#fff'; ctx.font = '600 12px system-ui';
+    ctx.fillText(fmtM(A.distanceTo(B)), (ax + bx) / 2 + 28, (ay + by) / 2);
+    for (const [[x, y], c, t] of [[[ax, ay], '#00e676', 'A'], [[bx, by], '#ff5252', 'B']]) {
+      ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fillStyle = c; ctx.fill();
+      ctx.fillStyle = '#000'; ctx.font = '700 10px system-ui'; ctx.textBaseline = 'middle'; ctx.fillText(t, x, y + 0.5);
+      ctx.textBaseline = 'alphabetic';
+    }
+  }
+  // frente / fundo conforme o desenho (frontDir em coords do DXF, Y para cima)
+  ctx.fillStyle = '#78909c'; ctx.font = '600 11px system-ui'; ctx.textBaseline = 'middle';
+  const edge = ([fx, fy], txt) => {
+    const sx = fx, sy = -fy;
+    ctx.textAlign = sx > 0 ? 'right' : sx < 0 ? 'left' : 'center';
+    ctx.fillText(txt, sx > 0 ? W - 6 : sx < 0 ? 6 : W / 2, sy > 0 ? H - 10 : sy < 0 ? 12 : H / 2);
+  };
+  edge(frontDir, 'frente');
+  edge([-frontDir[0], -frontDir[1]], 'fundo');
+  ctx.textBaseline = 'alphabetic';
+}
+rc.addEventListener('pointerdown', ev => {
+  if (!imp || !view) return;
+  const r = rc.getBoundingClientRect();
+  const x = (ev.clientX - r.left - view.ox) / view.s, z = (ev.clientY - r.top - view.oy) / view.s;
+  const v = nearest(imp.verts, x, z);
+  if (!v || Math.hypot(v.x - x, v.y - z) * view.s > 28) return;
+  refRaw[picking] = imp.Tinv(v);
+  if (picking === 'A') setPicking('B');
+  rebuildImport(); drawRefCanvas(); updateRefInfo();
+});
+function setPicking(k) { picking = k; $('pickA').classList.toggle('sel', k === 'A'); $('pickB').classList.toggle('sel', k === 'B'); }
+$('pickA').onclick = () => setPicking('A');
+$('pickB').onclick = () => setPicking('B');
+$('pickDefault').onclick = () => { refRaw = { A: null, B: null }; buildImport(); setPicking('A'); };
+addEventListener('resize', drawRefCanvas);
+
+async function importFromBytes(bufPromise, name) {
+  try {
+    loadDxfText(decodeDxfBytes(await bufPromise), name);
+    $('status').textContent = arUnsupported || '';
+  } catch (e) {
+    $('status').textContent = 'Erro ao abrir: ' + e.message;
+  }
+}
+$('fileDxf').onchange = ev => { const f = ev.target.files[0]; if (f) importFromBytes(f.arrayBuffer(), f.name); ev.target.value = ''; };
+const EXAMPLE = 'exemplos/planta-opcao-08.dxf';
+$('btnDxfExample').onclick = () =>
+  importFromBytes(fetch(EXAMPLE, { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('exemplo não encontrado'); return r.arrayBuffer(); }), 'Planta baixa - Opção 08.dxf');
+// padrão: a Opção 08 já abre ao iniciar; outro arquivo pode ser aberto por cima a qualquer momento
+$('btnDxfExample').onclick();
+$('btnDxf3d').onclick = () =>
+  importFromBytes(fetch('exemplos/teste-3d.dxf').then(r => { if (!r.ok) throw new Error('exemplo não encontrado'); return r.arrayBuffer(); }), 'teste-3d.dxf');
+$('selUnit').onchange = () => { unitF = parseFloat($('selUnit').value); unitSource = 'escolhida'; computeDrawings(); refRaw = { A: null, B: null }; buildImport(); };
+$('selDraw').onchange = () => switchDrawing(+$('selDraw').value);
+
+// ---------- Posicionamento: A e B no mundo ----------
+// Gira a planta para alinhar A→B (planta) com A→dir (mundo) e encaixa A no ponto marcado.
+const angXZ = (x, z) => Math.atan2(-z, x);
+function placePlan(aWorld, towardWorld, s = scale) {
+  const A = refLocal('A'), B = refLocal('B');
+  const dW = towardWorld.clone().sub(aWorld);
+  if (dW.lengthSq() < 1e-10) return;
+  plan.scale.setScalar(1 / s);
+  plan.rotation.set(0, angXZ(dW.x, dW.z) - angXZ(B.x - A.x, B.y - A.y), 0);
+  plan.position.set(0, 0, 0);
+  plan.updateMatrixWorld(true);
+  const off = plan.localToWorld(new THREE.Vector3(A.x, 0, A.y));
+  plan.position.set(aWorld.x - off.x, aWorld.y, aWorld.z - off.z);
+  plan.updateMatrixWorld(true);
+  plan.visible = true;
+}
+const targetWorld = () => refLocal('A').distanceTo(refLocal('B')) / scale;
+
+// Marcadores A/B no mundo
+function makeMarker(color, text) {
+  const g = new THREE.Group();
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(0.004, 16, 8), new THREE.MeshBasicMaterial({ color, depthTest: false }));
+  dot.renderOrder = 998;
+  const spr = newSprite();
+  g.add(dot, spr);
+  g.userData = { dot, spr, color, text };
+  g.visible = false;
+  scene.add(g);
+  return g;
+}
+function sizeMarker(m) {
+  const sz = sizes();
+  m.userData.dot.scale.setScalar(sz.k);
+  setLabel(m.userData.spr, m.userData.text, m.userData.color === 0x00e676 ? '#00e676' : '#ff5252', 'rgba(0,0,0,0.75)', sz.label);
+  m.userData.spr.position.set(0, sz.label * 1.4, 0);
+}
+const markA = makeMarker(0x00e676, 'A'), markB = makeMarker(0xff5252, 'B');
+
+// ---------- Régua ----------
+const RULER_MAX = 600;
+const rulerArr = new Float32Array((RULER_MAX + 2) * 2 * 3);
+const rulerGeom = new THREE.BufferGeometry();
+rulerGeom.setAttribute('position', new THREE.BufferAttribute(rulerArr, 3));
+const rulerMat = new THREE.LineBasicMaterial({ color: 0xffeb3b, depthTest: false });
+const rulerLines = new THREE.LineSegments(rulerGeom, rulerMat);
+rulerLines.renderOrder = 996;
+rulerLines.frustumCulled = false;
+const ruler = new THREE.Group();
+ruler.add(rulerLines);
+const targetRing = new THREE.Mesh(new THREE.RingGeometry(0.006, 0.009, 32).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: 0x00e676, depthTest: false, transparent: true }));
+targetRing.renderOrder = 997;
+ruler.add(targetRing);
+const tipLabel = newSprite();
+ruler.add(tipLabel);
+const tickLabels = [];
+ruler.visible = false;
+scene.add(ruler);
+let rulerState = null;   // { len, target, ok }
+let liveScale = 20;      // escala da planta enquanto o B é movido
+
+function updateRuler(from, to) {
+  const d = new THREE.Vector3(to.x - from.x, 0, to.z - from.z);
+  const len = d.length();
+  if (len < 1e-4) { ruler.visible = false; rulerState = null; return; }
+  const u = d.divideScalar(len), perp = new THREE.Vector3(-u.z, 0, u.x);
+  const sz = sizes();
+  const target = targetWorld();
+  const minorReal = scale >= 5 ? 1 : 0.5;              // marcação a cada 1 m real (0,5 m em 1:1)
+  const majorEvery = scale >= 10 ? 5 : 2;              // número a cada 5 m (ou 1 m em 1:1)
+  const minorW = minorReal / scale;
+  const extent = Math.max(len, target) * 1.04;
+  const n = Math.min(RULER_MAX, Math.floor(extent / minorW));
+  const y = from.y + 0.001;
+  let i = 0;
+  const put = (x, z) => { rulerArr[i++] = x; rulerArr[i++] = y; rulerArr[i++] = z; };
+  put(from.x, from.z); put(from.x + u.x * extent, from.z + u.z * extent);
+  let li = 0;
+  for (let k = 1; k <= n; k++) {
+    const major = k % majorEvery === 0;
+    const tl = (major ? 0.007 : 0.0035) * sz.k;
+    const cx = from.x + u.x * minorW * k, cz = from.z + u.z * minorW * k;
+    put(cx - perp.x * tl, cz - perp.z * tl); put(cx + perp.x * tl, cz + perp.z * tl);
+    if (major) {
+      if (!tickLabels[li]) { tickLabels[li] = newSprite(); ruler.add(tickLabels[li]); }
+      const s = tickLabels[li++];
+      setLabel(s, `${fmt(k * minorReal, 0)} m`, '#84ffff', 'rgba(0,0,0,0.6)', sz.label * 0.75);
+      s.position.set(cx + perp.x * tl * 2.6, y, cz + perp.z * tl * 2.6);
+      s.visible = true;
+    }
+  }
+  for (; li < tickLabels.length; li++) tickLabels[li].visible = false;
+  rulerGeom.setDrawRange(0, i / 3);
+  rulerGeom.attributes.position.needsUpdate = true;
+
+  const tol = Math.max(0.005 * target, 0.003 * sz.k);
+  const ok = Math.abs(len - target) <= tol;
+  rulerMat.color.set(ok ? 0x69f0ae : 0x00e5ff);
+  targetRing.position.set(from.x + u.x * target, y, from.z + u.z * target);
+  targetRing.scale.setScalar(sz.k);
+  const live = Math.round(refLocal('A').distanceTo(refLocal('B')) / len * 10) / 10;
+  setLabel(tipLabel, `${fmtW(len)}\n1:${scaleNum(live)}`, ok ? '#69f0ae' : '#ffffff', 'rgba(0,0,0,0.7)', sz.label);
+  tipLabel.position.set(to.x - perp.x * sz.label * 3, y + sz.label, to.z - perp.z * sz.label * 3);
+  ruler.visible = true;
+  rulerState = { len, target, ok };
+}
+
+// ---------- Fluxo ----------
+function resetFlow() {
+  phase = 'A';
+  if (scale !== nominalScale) { scale = nominalScale; applyScale(); }
+  plan.visible = false;
+  ruler.visible = false;
+  markA.visible = markB.visible = false;
+  updateHud();
+}
+function onSelect() {
+  if (!reticle.visible) { flash('Aponte para uma superfície até o anel aparecer.'); return; }
+  if (phase === 'A') {
+    aW.copy(reticlePos);
+    markA.position.copy(aW); sizeMarker(markA); markA.visible = true;
+    phase = 'B';
+  } else if (phase === 'B') {
+    if (reticlePos.distanceTo(aW) < 0.01) { flash('B está muito perto de A.'); return; }
+    bW.copy(reticlePos); bW.y = aW.y;
+    markB.visible = true;
+    // A–B marcado define o tamanho: escala resultante = distância na planta / distância marcada
+    phase = 'done';
+    scale = refLocal('A').distanceTo(refLocal('B')) / aW.distanceTo(bW);
+    applyScale();                 // replota a planta com a escala resultante (A→A, B→B)
+  } else if (hideOn) toggleAimed();
+  updateHud();
+}
+
+let flashMsg = '', flashUntil = 0;
+function flash(m) { flashMsg = m; flashUntil = performance.now() + 2500; updateHud(); }
+
+const camPos = new THREE.Vector3();
+function updateHud() {
+  const L = [];
+  if (performance.now() < flashUntil) L.push(`⚠️ ${flashMsg}`);
+  if (!reticle.visible && phase !== 'done') L.push('Procurando superfície… mova o celular devagar.');
+  const target = imp ? targetWorld() : 0;
+  if (phase === 'A') {
+    L.push(`<span class="step">1/2 · Toque onde fica o ponto <span class="a">A</span></span>`);
+    L.push(`Depois, B fica a <b>${fmtW(target)}</b> de A (${fmtM(target * scale)} reais) · ${scaleText()}`);
+  } else if (phase === 'B') {
+    L.push(`<span class="step">2/2 · Siga a régua até o ponto <span class="b">B</span> e toque</span>`);
+    if (rulerState) {
+      const diff = rulerState.len - target;
+      L.push(`A→B agora: <b>${fmtW(rulerState.len)}</b> · alvo para 1:${scaleNum(scale)}: <b>${fmtW(target)}</b> (anel verde)`);
+      L.push(rulerState.ok ? `<span class="ok">✅ Na medida! Toque para marcar B</span>`
+                           : diff < 0 ? `Faltam <b>${fmtW(-diff)}</b>` : `Passou <b>${fmtW(diff)}</b>`);
+      L.push(`Agora: <b>1:${scaleNum(Math.round(liveScale * 10) / 10)}</b> · planta ocupa <b>${fmtW(imp.w / liveScale)} × ${fmtW(imp.h / liveScale)}</b>`);
+    }
+  } else {
+    const real = aW.distanceTo(bW);
+    const dPlan = refLocal('A').distanceTo(refLocal('B'));
+    const expected = dPlan / nominalScale;          // o que a escala escolhida pedia
+    const diff = real - expected;
+    const pct = (nominalScale / scale - 1) * 100;   // quanto a planta ficou maior/menor que a escala escolhida
+    L.push(`<span class="step">Planta plotada · ${scaleText()}${floorName() ? ' · ' + floorName() : ''}</span>`);
+    L.push(`A–B marcado: <b>${fmtW(real)}</b> = ${fmtM(dPlan)} da planta`);
+    L.push(Math.abs(pct) <= 1
+      ? `<span class="ok">✅ Bate com a escala escolhida 1:${scaleNum(nominalScale)}.</span>`
+      : `Escolhida 1:${scaleNum(nominalScale)} pedia ${fmtW(expected)} ` +
+        `(${diff > 0 ? '+' : '−'}${fmtW(Math.abs(diff))}): planta ${pct > 0 ? 'maior' : 'menor'} ${fmt(Math.abs(pct), 1)}%.`);
+    plan.updateMatrixWorld(true);
+    const rl = plan.worldToLocal(reticlePos.clone());
+    const hit = reticle.visible && imp.rooms.find(r => r.pts && inside(new THREE.Vector2(rl.x, rl.z), r.pts));
+    if (hit) L.push(`Mira em: <b>${hit.name}</b> (${fmtA(hit.area)})`);
+    if (hideOn) L.push(aimed ? `👁 Toque para <b>${hiddenObjs.has(aimed.key) ? 'reexibir' : 'ocultar'}</b> este móvel`
+                             : `👁 Mire num móvel (laranja) e toque · ${hiddenObjs.size} oculto(s)`);
+    if (scale <= 5) {
+      const cl = plan.worldToLocal(camPos.clone());
+      const me = imp.rooms.find(r => r.pts && inside(new THREE.Vector2(cl.x, cl.z), r.pts));
+      if (me) L.push(`Você está em: <b>${me.name}</b>`);
+    }
+  }
+  $('hud').innerHTML = L.join('<br>');
+}
+
+// ---------- Escala / paredes / botões ----------
+function applyScale() {
+  $('btnScale').textContent = scaleText();
+  $('btnScaleStart').textContent = scaleText();
+  reticle.scale.setScalar(sizes().k);
+  rebuildImport();
+  updateRefInfo();
+  if (phase === 'done') { placePlan(aW, bW); updateRuler(aW, bW); }
+  markA.position.copy(aW); markB.position.copy(bW);
+  for (const m of [markA, markB]) sizeMarker(m);
+  updateHud();
+}
+function cycleScale() {
+  if (phase === 'done' && $('overlay').style.display === 'block') { flash('A escala agora vem de A–B. Use "Refazer A e B" para mudar.'); return; }
+  nominalScale = scale = SCALES[(SCALES.indexOf(nominalScale) + 1) % SCALES.length];
+  applyScale();
+}
+$('btnScale').onclick = cycleScale;
+$('btnScaleStart').onclick = cycleScale;
+$('btnWalls').onclick = () => { wallMode = (wallMode + 1) % 3; $('btnWalls').textContent = 'Paredes: ' + WALL_LABEL[wallMode]; rebuildImport(); };
+$('btnRedo').onclick = resetFlow;
+$('btnFloor').onclick = () => switchDrawing((drawIdx + 1) % drawings.length);
+$('btnHide').onclick = () => {
+  hideOn = !hideOn;
+  if (!hideOn) aimed = null;
+  applyHidden();
+  if (hideOn) flash('Mire num móvel e toque para ocultar. Toque na sombra para trazer de volta.');
+};
+$('btnUnhide').onclick = () => { hiddenObjs.clear(); applyHidden(); };
+$('btnCut').onclick = () => {
+  cutOn = !cutOn;
+  $('btnCut').textContent = cutOn ? '✂ Corte: ligado' : '✂ Corte: desl.';
+  $('btnCut').classList.toggle('on', cutOn);
+  if (cutOn && wallMode !== 2) flash('Dica: use "Paredes: altas" para ver o efeito do corte.');
+};
+
+// ---------- Camadas no AR ----------
+const escHtml = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function renderArLayers() {
+  if (!imp) return;
+  const counts = {};
+  for (const s of imp.segs) counts[s.layer] = (counts[s.layer] || 0) + 1;
+  for (const f of imp.faces) counts[f.layer] = (counts[f.layer] || 0) + 1;
+  const names = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+  const nice = n => n.charAt(0).toUpperCase() + n.slice(1).toLowerCase();
+  const row = (id, label, checked) =>
+    `<label class="lrow"><input type="checkbox" data-id="${id}" ${checked ? 'checked' : ''}><span>${label}</span></label>`;
+  $('layerPanelList').innerHTML =
+    (imp.rooms.length ? row('rooms', 'Nomes e áreas dos cômodos', showRooms) : '') +
+    names.map((n, k) => row(k, escHtml(nice(n)) + (layerCfg[n].wall ? ' <small>(paredes 3D)</small>' : ''), layerCfg[n].show)).join('');
+  $('layerPanelList').querySelectorAll('input').forEach(el => el.onchange = () => {
+    if (el.dataset.id === 'rooms') showRooms = el.checked;
+    else layerCfg[names[+el.dataset.id]].show = el.checked;
+    applyLayerVisibility();
+  });
+  $('btnAllOn').onclick = () => { names.forEach(n => layerCfg[n].show = true); showRooms = true; applyLayerVisibility(); renderArLayers(); };
+  $('btnWallsOnly').onclick = () => { names.forEach(n => layerCfg[n].show = !!layerCfg[n].wall); showRooms = false; applyLayerVisibility(); renderArLayers(); };
+}
+$('btnLayers').onclick = () => { const p = $('layerPanel'); p.hidden = !p.hidden; if (!p.hidden) renderArLayers(); };
+$('btnLayersClose').onclick = () => { $('layerPanel').hidden = true; };
+// ao voltar para a tela inicial, o mapa e a lista de camadas refletem o que foi escolhido no AR
+function syncStartScreen() { $('layerPanel').hidden = true; if (dxfRaw) { buildImport(); renderLayerList(); } }
+$('btnExit').onclick = () => { if (xrSession) xrSession.end(); else exitPreview(); };
+document.querySelectorAll('#overlay .ui').forEach(el => el.addEventListener('beforexrselect', e => e.preventDefault()));
+
+// ---------- WebXR ----------
+let xrSession = null, hitSource = null, refSpace = null, arUnsupported = '';
+async function checkSupport() {
+  if (!window.isSecureContext) arUnsupported = 'AR precisa de HTTPS (ou da flag do Chrome). Veja o LEIAME.';
+  else if (!navigator.xr) arUnsupported = 'WebXR indisponível neste navegador. Use o Chrome no Android.';
+  else if (!(await navigator.xr.isSessionSupported('immersive-ar').catch(() => false)))
+    arUnsupported = 'AR não suportado aqui (precisa de Android com "Google Play Services for AR").';
+  if (arUnsupported) { $('btnAR').disabled = true; if (imp) $('status').textContent = arUnsupported; }
+}
+checkSupport();
+
+function enterOverlay() {
+  $('start').style.display = 'none';
+  $('overlay').style.display = 'block';
+  applyScale();
+  resetFlow();
+}
+
+$('btnAR').onclick = async () => {
+  try {
+    const session = await navigator.xr.requestSession('immersive-ar', {
+      requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay'], domOverlay: { root: $('overlay') } });
+    xrSession = session;
+    renderer.xr.setReferenceSpaceType('local');
+    await renderer.xr.setSession(session);
+    refSpace = renderer.xr.getReferenceSpace();
+    hitSource = await session.requestHitTestSource({ space: await session.requestReferenceSpace('viewer') });
+    session.addEventListener('select', onSelect);
+    session.addEventListener('end', () => {
+      xrSession = null; hitSource = null; reticle.visible = false; resetFlow(); syncStartScreen();
+      $('overlay').style.display = 'none'; $('start').style.display = 'flex';
+    });
+    scene.background = null;
+    enterOverlay();
+  } catch (e) {
+    $('status').textContent = 'Erro ao iniciar AR: ' + e.message;
+  }
+};
+
+// ---------- Prévia no computador ----------
+let previewOn = false;
+const raycaster = new THREE.Raycaster(), mouse = new THREE.Vector2();
+const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const orbit = { yaw: 0.6, pitch: 0.95, dist: 1.1, drag: null };
+function placeCamera() {
+  camera.position.set(orbit.dist * Math.cos(orbit.pitch) * Math.sin(orbit.yaw), orbit.dist * Math.sin(orbit.pitch),
+                      orbit.dist * Math.cos(orbit.pitch) * Math.cos(orbit.yaw));
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+}
+function mouseReticle(ev) {
+  mouse.set(ev.clientX / innerWidth * 2 - 1, -(ev.clientY / innerHeight) * 2 + 1);
+  camera.updateMatrixWorld();
+  raycaster.setFromCamera(mouse, camera);
+  if (raycaster.ray.intersectPlane(floorPlane, reticlePos)) { reticle.position.copy(reticlePos); reticle.visible = true; }
+}
+$('btnPreview').onclick = () => {
+  previewOn = true;
+  scene.background = new THREE.Color(0x2b2f33);
+  if (!scene.getObjectByName('mesa')) {
+    const mesa = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.0).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x8d6e63 }));
+    mesa.name = 'mesa'; mesa.position.y = -0.001; scene.add(mesa);
+  }
+  placeCamera();
+  enterOverlay();
+};
+function exitPreview() { previewOn = false; resetFlow(); syncStartScreen(); $('overlay').style.display = 'none'; $('start').style.display = 'flex'; drawRefCanvas(); }
+const cv = renderer.domElement;
+cv.addEventListener('pointermove', ev => {
+  if (!previewOn) return;
+  if (orbit.drag) {
+    orbit.yaw -= (ev.clientX - orbit.drag.x) * 0.005;
+    orbit.pitch = THREE.MathUtils.clamp(orbit.pitch + (ev.clientY - orbit.drag.y) * 0.005, 0.15, 1.5);
+    orbit.drag = { x: ev.clientX, y: ev.clientY };
+    placeCamera();
+  }
+  mouseReticle(ev);
+});
+cv.addEventListener('pointerdown', ev => { if (previewOn && ev.button === 2) orbit.drag = { x: ev.clientX, y: ev.clientY }; });
+cv.addEventListener('pointerup', ev => { if (ev.button === 2) orbit.drag = null; });
+cv.addEventListener('contextmenu', ev => ev.preventDefault());
+cv.addEventListener('click', ev => { if (previewOn) { mouseReticle(ev); onSelect(); } });
+cv.addEventListener('wheel', ev => { if (previewOn) { orbit.dist = THREE.MathUtils.clamp(orbit.dist * (ev.deltaY > 0 ? 1.1 : 0.9), 0.2, 8); placeCamera(); } });
+
+// ---------- Loop ----------
+let lastHud = 0;
+renderer.setAnimationLoop((t, frame) => {
+  if (frame && hitSource) {
+    const res = frame.getHitTestResults(hitSource);
+    if (res.length) {
+      const m = new THREE.Matrix4().fromArray(res[0].getPose(refSpace).transform.matrix);
+      reticlePos.setFromMatrixPosition(m);
+      reticle.position.copy(reticlePos);
+      reticle.quaternion.setFromRotationMatrix(m);
+      reticle.visible = true;
+    } else reticle.visible = false;
+    camPos.setFromMatrixPosition(renderer.xr.getCamera().matrixWorld);
+  } else if (previewOn) camPos.copy(camera.position);
+
+  if (phase === 'B' && reticle.visible && imp) {
+    const to = reticlePos.clone(); to.y = aW.y;
+    updateRuler(aW, to);
+    // a planta acompanha a mira: A fica fixo e o B da planta vai até a mira (direção e tamanho)
+    const len = Math.max(aW.distanceTo(to), 0.01);
+    liveScale = refLocal('A').distanceTo(refLocal('B')) / len;
+    placePlan(aW, to, liveScale);
+  }
+  updateCut();
+  updateAim();
+  if (t - lastHud > 150) { lastHud = t; if ($('overlay').style.display === 'block') updateHud(); }
+  renderer.render(scene, camera);
+});
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+window.dbg = { get phase() { return phase; }, plan, aW, bW, reticlePos, get imp() { return imp; }, get refRaw() { return refRaw; }, camera };
+</script>
+</body>
+</html>

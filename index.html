@@ -80,7 +80,9 @@
   </div>
   <div class="row">
     <button id="btnSceneViewer" title="Abre a casa inteira em 3D no visualizador AR do próprio Android (Scene Viewer)">🏠 Ver a casa no Android (Scene Viewer)</button>
+    <a id="lnkViewer" href="visualizador.html" hidden><button type="button">🧭 Ver a casa em 3D no navegador</button></a>
   </div>
+  <div id="svMsg" style="font-size:13px;color:#ffcf6e;max-width:460px;margin:6px auto 0;text-align:center"></div>
 
   <div id="importPanel" class="card" hidden>
     <div id="importInfo"></div>
@@ -1073,15 +1075,26 @@ $('btnDxfExample').onclick = () =>
 // padrão: a Opção 08 já abre ao iniciar; outro arquivo pode ser aberto por cima a qualquer momento
 $('btnDxfExample').onclick();
 // Scene Viewer (visualizador AR do Android): a casa inteira em 3D, a partir de um .glb publicado junto com o app.
-// Só abre no Android (Google app / Play Services for AR); em outro aparelho, mostra o aviso.
+// Quem abre é o app Google; sem ele, tenta pelo ARCore (só AR). Se nenhum abrir, o Chrome volta para esta página
+// com ?sv=..., e a página diz o que houve e oferece o visualizador 3D no navegador (visualizador.html, WebXR).
 const SV_MODEL = 'modelos/opcao-08.glb';
+const svStep = new URLSearchParams(location.search).get('sv');
+const svMsg = t => { $('svMsg').textContent = t; };
+if (svStep) {
+  history.replaceState(null, '', location.pathname);
+  if (svStep === 'google') svMsg('O app Google não abriu o Scene Viewer (pode não estar instalado ou atualizado). Toque de novo no botão para tentar pelo ARCore.');
+  else { svMsg('O Scene Viewer não abriu neste celular. Use "Ver a casa em 3D no navegador": ele mostra a casa e tem o botão de AR do próprio Chrome.'); $('lnkViewer').hidden = false; }
+}
 $('btnSceneViewer').onclick = () => {
-  if (!/Android/i.test(navigator.userAgent)) { $('status').textContent = 'O Scene Viewer só existe no Android. Abra este endereço no Chrome do celular.'; return; }
+  if (!/Android/i.test(navigator.userAgent)) { svMsg('O Scene Viewer só existe no Android. Abra este endereço no Chrome do celular, ou veja a casa em 3D no navegador.'); $('lnkViewer').hidden = false; return; }
+  const viaArcore = svStep === 'google';
   const file = new URL(SV_MODEL, location.href).href;
-  const q = 'file=' + encodeURIComponent(file) + '&mode=ar_preferred&title=' + encodeURIComponent('Casa – Opção 08');
+  const q = 'file=' + encodeURIComponent(file) + '&mode=' + (viaArcore ? 'ar_only' : 'ar_preferred') + '&title=' + encodeURIComponent('Casa – Opção 08');
+  const back = location.origin + location.pathname + '?sv=' + (viaArcore ? 'arcore' : 'google');
+  svMsg('Abrindo o Scene Viewer…');
   location.href = 'intent://arvr.google.com/scene-viewer/1.0?' + q +
-    '#Intent;scheme=https;package=com.google.android.googlequicksearchbox;action=android.intent.action.VIEW;' +
-    'S.browser_fallback_url=' + encodeURIComponent(location.href) + ';end;';
+    '#Intent;scheme=https;package=' + (viaArcore ? 'com.google.ar.core' : 'com.google.android.googlequicksearchbox') +
+    ';action=android.intent.action.VIEW;S.browser_fallback_url=' + encodeURIComponent(back) + ';end;';
 };
 $('btnDxf3d').onclick = () =>
   importFromBytes(fetch('exemplos/teste-3d.dxf').then(r => { if (!r.ok) throw new Error('exemplo não encontrado'); return r.arrayBuffer(); }), 'teste-3d.dxf');

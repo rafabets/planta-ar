@@ -1077,8 +1077,11 @@ $('btnDxfExample').onclick();
 // Scene Viewer (visualizador AR do Android): a casa inteira em 3D, a partir de um .glb publicado junto com o app.
 // Quem abre é o app Google; sem ele, tenta pelo ARCore (só AR). Se nenhum abrir, o Chrome volta para esta página
 // com ?sv=..., e a página diz o que houve e oferece o visualizador 3D no navegador (visualizador.html, WebXR).
-const SV_MODEL = 'modelos/opcao-08.glb';
+// Se o Scene Viewer abre e fecha (ou nada acontece), ao voltar a página avisa, alterna para o ARCore no próximo toque
+// e mostra o visualizador no navegador. O ?v= no modelo evita que o app reaproveite um arquivo antigo do cache.
+const SV_MODEL = 'modelos/opcao-08.glb?v=2';
 const svStep = new URLSearchParams(location.search).get('sv');
+let svTries = svStep === 'google' ? 1 : svStep ? 2 : 0;
 const svMsg = t => { $('svMsg').textContent = t; };
 if (svStep) {
   history.replaceState(null, '', location.pathname);
@@ -1087,7 +1090,18 @@ if (svStep) {
 }
 $('btnSceneViewer').onclick = () => {
   if (!/Android/i.test(navigator.userAgent)) { svMsg('O Scene Viewer só existe no Android. Abra este endereço no Chrome do celular, ou veja a casa em 3D no navegador.'); $('lnkViewer').hidden = false; return; }
-  const viaArcore = svStep === 'google';
+  const viaArcore = svTries % 2 === 1;
+  svTries++;
+  let left = false;
+  const onHide = () => { if (document.hidden) left = true; };
+  document.addEventListener('visibilitychange', onHide);
+  setTimeout(() => {
+    document.removeEventListener('visibilitychange', onHide);
+    $('lnkViewer').hidden = false;
+    svMsg((left ? 'O Scene Viewer fechou? ' : 'O Scene Viewer não abriu. ') +
+      (viaArcore ? 'Use "Ver a casa em 3D no navegador" (tem o AR do próprio Chrome), ou toque de novo para tentar pelo app Google.'
+                 : 'Toque de novo para tentar pelo ARCore, ou use "Ver a casa em 3D no navegador".'));
+  }, 4000);
   const file = new URL(SV_MODEL, location.href).href;
   const q = 'file=' + encodeURIComponent(file) + '&mode=' + (viaArcore ? 'ar_only' : 'ar_preferred') + '&title=' + encodeURIComponent('Casa – Opção 08');
   const back = location.origin + location.pathname + '?sv=' + (viaArcore ? 'arcore' : 'google');
